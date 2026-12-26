@@ -26,9 +26,11 @@ from typing import List, Optional
 
 from groq import Groq
 
+from eval_agent.corrector import apply_corrections
 from eval_agent.schemas import (
     ClaimVerdict,
     ComparisonVerdict,
+    Correction,
     HallucinationResult,
     MetricScore,
     UsageStats,
@@ -56,6 +58,12 @@ opinions, greetings, and meta-text like "Here is the answer:".
    - hallucination (1-5, inverse scale): 5 = zero invented facts; 4 = trivial embellishment; \
 3 = some invented specifics; 2 = major fabricated facts; 1 = answer is mostly invented.
 4. Derive verdicts: score >= 4 -> "pass", score == 3 -> "borderline", score <= 2 -> "fail".
+5. For every wrong number in the answer, propose a correction:
+   - If the correct number is in a source, set corrected_text to the exact replacement text \
+using that source number, quote the source line in source_evidence, and set status "corrected".
+   - If the correct number is NOT in any source, set corrected_text to null, status "flagged", \
+and write a recommendation: where to check, what to verify, and whether to remove the number or \
+mark it unverified. Never invent a corrected number.
 
 Respond with ONLY a JSON object in exactly this shape (no markdown fences, no commentary):
 {
@@ -64,6 +72,7 @@ Respond with ONLY a JSON object in exactly this shape (no markdown fences, no co
   "faithfulness": {"score": 5, "rationale": "..."},
   "relevance": {"score": 5, "rationale": "..."},
   "hallucination": {"score": 5, "rationale": "...", "unsupported_spans": []},
+  "corrections": [{"original_text": "exact wrong text from the answer", "corrected_text": "replacement using the source number, or null", "status": "corrected", "source_evidence": "source quote with the correct number", "recommendation": "how to fix it if flagged"}],
   "summary": "two-sentence plain-English summary of the judgement"
 }
 Be strict: an answer that sounds fluent but invents a date, name, or number the sources never mention \
@@ -217,11 +226,38 @@ class JudgeAgent:
                     evidence=str(c.get("evidence", "")),
                 )
             )
+        raw_corrections = data.get("corrections", [])
+        if not isinstance(raw_corrections, list):
+            raw_corrections = []
+        proposed = []
+        for item in raw_corrections:
+            if not isinstance(item, dict) or not item.get("original_text"):
+                continue
+            proposed.append(
+                Correction(
+                    original_text=str(item.get("original_text", "")),
+                    corrected_text=(
+                        str(item["corrected_text"])
+                        if item.get("corrected_text")
+                        else None
+                    ),
+                    status=item.get("status", "flagged"),  # type: ignore[arg-type]
+                    source_evidence=str(item.get("source_evidence", "")),
+                    recommendation=str(item.get("recommendation", "")),
+                )
+            )
+        # Never trust the model alone: a correction is applied only when
+        # the corrected number and its evidence verify against the source.
+        corrected_answer, corrections = apply_corrections(
+            answer, proposed, sources
+        )
         return Verdict.from_metrics(
             faithfulness=metric(data.get("faithfulness") or {}),
             relevance=metric(data.get("relevance") or {}),
             hallucination=hallucination,
             claims=claims,
+            corrections=corrections,
+            corrected_answer=corrected_answer if corrections else None,
             summary=str(data.get("summary", "")),
             model=self.model,
             usage=usage,
