@@ -1,9 +1,12 @@
 # eval-agent — an LLM that grades other AI agents
 
-An **LLM-as-judge eval harness**: give it a chatbot/RAG answer plus the source documents it was supposed to use, and a judge model (via Groq) scores the answer on **faithfulness**, **relevance**, and **hallucination detection** — quoting the exact unsupported spans it finds, and auditing every atomic claim individually.
+An **LLM-as-judge eval harness**: give it a chatbot/RAG answer plus the source documents it was supposed to use, and a judge model (via Groq) scores the answer on **faithfulness**, **relevance**, and **hallucination detection** — quoting the exact unsupported spans it finds, auditing every atomic claim individually, and **correcting wrong numbers from the source**. When the source has no correct value, the number is flagged with a recommendation on how to fix it instead of being invented.
 
 ![Judge console](screenshots/dashboard.png)
 *The forensic bench: a hallucination trap gets caught — rubber-stamp FAIL verdict, instrument meters, claim ledger, examiner's note.*
+
+![Corrections](screenshots/corrections.png)
+*Correction layer, live run: orders corrected from 12,400 to 12,040 with source proof, damage rate flagged with a recommendation because the source did not report it, corrected answer below.*
 
 ![A/B compare](screenshots/compare.png)
 *Pairwise mode: two answers enter, the better-grounded one is upheld.*
@@ -16,13 +19,13 @@ An **LLM-as-judge eval harness**: give it a chatbot/RAG answer plus the source d
 1. **Judge agent** (`eval_agent/judge.py`) — grades one `(question, answer, sources)` triple and returns structured JSON: per-metric scores 1–5, pass/borderline/fail verdicts, short rationales, the atomic claims it extracted **each labeled supported / contradicted / unsupported with source evidence**, the exact unsupported spans, plus token usage and latency.
 2. **Correction layer** (`eval_agent/corrector.py`) — for every wrong number, the judge proposes a fix. A correction is applied only when the corrected number and its quoted evidence verify against the sources, producing `corrected_answer`. If the source has no correct value, the number stays unchanged, is flagged, and carries a recommendation on how to fix it. Invented corrections are rejected and downgraded to flags.
 3. **Pairwise comparison** (`JudgeAgent.compare()`) — pits two candidate answers against each other and picks the better-grounded one, with a deciding factor.
-3. **Test set** (`data/test_cases.json`) — 20 cases across three categories so it runs end-to-end out of the box:
+4. **Test set** (`data/test_cases.json`) — 20 cases across three categories so it runs end-to-end out of the box:
    - `rag_faithfulness` (8) — grounded answers, invented details, contradicted facts, wrong numbers
    - `instruction_following` (6) — format/language/length violations (graded through relevance)
    - `adversarial` (6) — hallucination traps: plausible-but-invented specifics, mixed-up sources, off-by-one numbers, stale-vs-fresh sources
-4. **Batch runner** (`eval_agent/runner.py`) — scores the whole set, aggregates pass rates per metric and per category, compares judge verdicts against each case's expected verdict, and writes `reports/results.json` + `reports/REPORT.md`.
-5. **Dashboard** (`dashboard.py`) — a FastAPI console styled as a **forensic examination bench** (warm paper, ink hairlines, one signal-red accent, sharp corners, rubber-stamp verdicts — deliberately *not* the generic neon-glass AI look), with three tabs:
-   - **Single judge** — paste a case, get the verdict: a rubber **stamp that slams down** (with a panel shake), stepped instrument meters, a stats ledger, red marker-pen highlights on unsupported spans, a claim-by-claim ledger with `[OK]` / `[X]` / `[?]` marks and source evidence, a typewriter examiner's note, token/latency stats, and one-click JSON export.
+5. **Batch runner** (`eval_agent/runner.py`) — scores the whole set, aggregates pass rates per metric and per category, compares judge verdicts against each case's expected verdict, and writes `reports/results.json` + `reports/REPORT.md`.
+6. **Dashboard** (`dashboard.py`) — a FastAPI console styled as a **forensic examination bench** (warm paper, ink hairlines, one signal-red accent, sharp corners, rubber-stamp verdicts — deliberately *not* the generic neon-glass AI look), with three tabs:
+   - **Single judge** — paste a case, get the verdict: a rubber **stamp that slams down** (with a panel shake), stepped instrument meters, a stats ledger, red marker-pen highlights on unsupported spans, a claim-by-claim ledger with `[OK]` / `[X]` / `[?]` marks and source evidence, a **corrections table** (corrected numbers with source proof, flagged numbers with fix recommendations) plus the corrected answer, a typewriter examiner's note, token/latency stats, and one-click JSON export.
    - **A/B compare** — two answers enter, one is upheld; loser is greyed out.
    - **Trap gallery** — the 6 adversarial traps as case files; click one to open it on the bench.
    - **Demo mode** — with no `GROQ_API_KEY` set, the UI runs on a canned demo verdict (badged SPECIMEN) so everything is explorable and screenshottable without a key. Set the key and restart for live judging.
