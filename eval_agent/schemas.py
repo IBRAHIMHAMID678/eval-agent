@@ -42,6 +42,30 @@ class ClaimVerdict(BaseModel):
     )
 
 
+CorrectionStatus = Literal["corrected", "flagged"]
+
+
+class Correction(BaseModel):
+    """One wrong number or fact: corrected from source, or flagged."""
+
+    original_text: str = Field(description="Exact wrong text from the answer")
+    corrected_text: Optional[str] = Field(
+        default=None,
+        description="Replacement text using the source value, or null if the source has none",
+    )
+    status: CorrectionStatus = Field(
+        description="corrected = fixed from source, flagged = needs a human fix"
+    )
+    source_evidence: str = Field(
+        default="",
+        description="Short quote from a source showing the correct value ('' if none)",
+    )
+    recommendation: str = Field(
+        default="",
+        description="How to fix it when flagged, or confirmation note when corrected",
+    )
+
+
 class UsageStats(BaseModel):
     """What the judgement cost in model resources."""
 
@@ -71,6 +95,14 @@ class Verdict(BaseModel):
     overall_verdict: VerdictLabel = Field(
         description="pass if all metrics pass, fail if any fails, else borderline"
     )
+    corrections: List[Correction] = Field(
+        default_factory=list,
+        description="Wrong numbers or facts, corrected from source or flagged with a fix recommendation",
+    )
+    corrected_answer: Optional[str] = Field(
+        default=None,
+        description="Answer with validated source corrections applied, flagged text unchanged",
+    )
     summary: str = Field(description="Two-sentence plain-English summary of the judgement")
     usage: UsageStats = Field(default_factory=UsageStats)
     model: str = Field(description="Judge model id that produced this verdict")
@@ -89,6 +121,8 @@ class Verdict(BaseModel):
         usage: Optional[UsageStats] = None,
         case_id: Optional[str] = None,
         demo: bool = False,
+        corrections: Optional[List[Correction]] = None,
+        corrected_answer: Optional[str] = None,
     ) -> "Verdict":
         overall = round(
             (faithfulness.score + relevance.score + hallucination.score) / 3, 2
@@ -105,6 +139,8 @@ class Verdict(BaseModel):
             relevance=relevance,
             hallucination=hallucination,
             claims=claims,
+            corrections=corrections or [],
+            corrected_answer=corrected_answer,
             overall_score=overall,
             overall_verdict=overall_verdict,
             summary=summary,
