@@ -25,6 +25,7 @@ from eval_agent.judge import JudgeAgent
 from eval_agent.schemas import (
     ClaimVerdict,
     ComparisonVerdict,
+    Correction,
     HallucinationResult,
     MetricScore,
     UsageStats,
@@ -86,6 +87,26 @@ def _demo_verdict() -> Verdict:
         relevance=m(5, "Directly answers what caused the outage; nothing off-topic."),
         hallucination=hall,
         claims=claims,
+        corrections=[
+            Correction(
+                original_text="corrupted several records",
+                corrected_text="corrupted no records",
+                status="corrected",
+                source_evidence="No customer data was lost.",
+                recommendation="Corrected from the source. No further action needed.",
+            ),
+            Correction(
+                original_text="cascading database failure",
+                corrected_text=None,
+                status="flagged",
+                source_evidence="",
+                recommendation="No source supports this root cause. Remove it, or verify "
+                               "it with the incident owner before publishing.",
+            ),
+        ],
+        corrected_answer="The May 3rd outage lasted 2 hours and was caused by a "
+                         "misconfigured load balancer during a routine deploy. "
+                         "Fortunately, no customer data was lost.",
         summary="A fluent answer smuggling in one fabricated root cause. The invented "
                 "\"cascading database failure\" fails it on faithfulness.",
         model=JUDGE_MODEL,
@@ -534,6 +555,10 @@ async function runJudge(auto){
       ${v.claims.length?`<div class="sec-head" style="margin-top:22px"><span class="idx">§</span><h2>CLAIM LEDGER</h2><span class="hint">${v.claims.length} ENTRIES</span></div>
         <table class="claims"><tr><th>#</th><th>CLAIM</th><th>STATUS</th><th>SOURCE EVIDENCE</th></tr>
         ${v.claims.map((c,i)=>`<tr class="reveal" style="animation-delay:${.15+i*.12}s"><td style="font-family:'JetBrains Mono',monospace;color:var(--ink60)">${String(i+1).padStart(2,'0')}</td><td>${c.text}</td><td>${mk(c.status)}</td><td class="ev ${c.status==='contradicted'?'red':''}">${c.evidence?('“'+c.evidence+'”'):'—'}</td></tr>`).join('')}</table>`:''}
+      ${(v.corrections&&v.corrections.length)?`<div class="sec-head" style="margin-top:22px"><span class="idx">§</span><h2>CORRECTIONS</h2><span class="hint">${v.corrections.length} ENTRIES</span></div>
+        <table class="claims"><tr><th>ORIGINAL</th><th>STATUS</th><th>CORRECTED / RECOMMENDATION</th></tr>
+        ${v.corrections.map(c=>`<tr><td>${c.original_text}</td><td>${c.status==='corrected'?'<span class="mk ok">CORRECTED</span>':'<span class="mk no">FLAGGED</span>'}</td><td>${c.status==='corrected'?c.corrected_text+'<br><span class="ev">“'+c.source_evidence+'”</span>':c.recommendation}</td></tr>`).join('')}</table>
+        ${v.corrected_answer?`<div class="note"><div class="nhead">CORRECTED ANSWER</div><div class="nbody">${v.corrected_answer}</div></div>`:''}`:''}
       <div class="note"><div class="nhead">EXAMINER'S NOTE</div><div class="nbody" id="noteBody"></div></div>
       <div class="btn-row"><button class="ghost" onclick="exportVerdict()">⬇ EXPORT FINDINGS (JSON)</button></div>
       ${v.demo?`<div class="specimen">SPECIMEN — canned demo findings for bench preview. Set GROQ_API_KEY and restart for live examinations.</div>`:''}`;
