@@ -14,7 +14,8 @@ An **LLM-as-judge eval harness**: give it a chatbot/RAG answer plus the source d
 ## What it does
 
 1. **Judge agent** (`eval_agent/judge.py`) — grades one `(question, answer, sources)` triple and returns structured JSON: per-metric scores 1–5, pass/borderline/fail verdicts, short rationales, the atomic claims it extracted **each labeled supported / contradicted / unsupported with source evidence**, the exact unsupported spans, plus token usage and latency.
-2. **Pairwise comparison** (`JudgeAgent.compare()`) — pits two candidate answers against each other and picks the better-grounded one, with a deciding factor.
+2. **Correction layer** (`eval_agent/corrector.py`) — for every wrong number, the judge proposes a fix. A correction is applied only when the corrected number and its quoted evidence verify against the sources, producing `corrected_answer`. If the source has no correct value, the number stays unchanged, is flagged, and carries a recommendation on how to fix it. Invented corrections are rejected and downgraded to flags.
+3. **Pairwise comparison** (`JudgeAgent.compare()`) — pits two candidate answers against each other and picks the better-grounded one, with a deciding factor.
 3. **Test set** (`data/test_cases.json`) — 20 cases across three categories so it runs end-to-end out of the box:
    - `rag_faithfulness` (8) — grounded answers, invented details, contradicted facts, wrong numbers
    - `instruction_following` (6) — format/language/length violations (graded through relevance)
